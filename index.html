@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JOBMAXUS — Project Gantt Chart</title>
+<style>
+  :root {
+    --bg: #0f1117; --surface: #1a1d27; --surface2: #22263a; --border: #2e3348;
+    --text-primary: #e8ecf4; --text-secondary: #9aa0b8; --text-muted: #5c6380;
+    --today-line: #f5a623; --complete-opacity: 0.35;
+    --bar-h: 20px; --row-h: 50px; --label-w: 220px; --header-h: 62px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text-primary); font-family: 'Inter', -apple-system, sans-serif; min-height: 100vh; padding: 24px 20px 60px; }
+
+  /* Header */
+  .app-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+  .app-title { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; }
+  .app-subtitle { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
+  .header-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .badge { background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 4px 12px; font-size: 12px; white-space: nowrap; }
+  .badge.today { border-color: var(--today-line); color: var(--today-line); }
+  .progress-pill { display: flex; align-items: center; gap: 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 4px 14px; font-size: 12px; }
+  .progress-bar-wrap { width: 80px; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .progress-bar-fill { height: 100%; background: #34c38a; border-radius: 3px; transition: width 0.4s; }
+
+  /* Stats */
+  .stats-row { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+  .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 20px; min-width: 120px; flex: 1; }
+  .stat-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 6px; }
+  .stat-value { font-size: 24px; font-weight: 700; }
+  .stat-sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+
+  /* Legend */
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer; transition: border-color 0.15s, opacity 0.15s; user-select: none; }
+  .legend-item:hover { border-color: var(--text-muted); }
+  .legend-item.dimmed { opacity: 0.4; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  /* Chart */
+  .chart-wrapper { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .chart-scroll { overflow-x: auto; }
+  .ruler-row { display: flex; border-bottom: 1px solid var(--border); background: var(--surface); position: sticky; top: 0; z-index: 20; }
+  .ruler-label-spacer { flex-shrink: 0; width: var(--label-w); min-width: var(--label-w); border-right: 1px solid var(--border); padding: 0 16px; display: flex; align-items: center; font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em; height: var(--header-h); }
+  .ruler-dates { position: relative; height: var(--header-h); }
+  .ruler-day { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 6px; overflow: hidden; }
+  .ruler-day.month-start { border-left-color: rgba(255,255,255,0.18); }
+  .ruler-day.is-today .ruler-day-dow,
+  .ruler-day.is-today .ruler-day-num,
+  .ruler-day.is-today .ruler-day-month { color: var(--today-line) !important; font-weight: 800; }
+  .ruler-day-month { font-size: 8.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; line-height: 1; margin-bottom: 1px; }
+  .ruler-day-dow { font-size: 9px; color: var(--text-muted); line-height: 1; margin-bottom: 1px; }
+  .ruler-day-num { font-size: 11px; font-weight: 600; color: var(--text-secondary); line-height: 1; }
+
+  /* Phase header */
+  .phase-header { display: flex; align-items: center; border-bottom: 1px solid var(--border); background: var(--surface2); position: sticky; top: var(--header-h); z-index: 10; cursor: pointer; transition: background 0.1s; }
+  .phase-header:hover { background: #262b3e; }
+  .phase-header-label { flex-shrink: 0; width: var(--label-w); min-width: var(--label-w); border-right: 1px solid var(--border); padding: 0 14px; height: 34px; display: flex; align-items: center; gap: 7px; }
+  .phase-color-bar { width: 3px; height: 18px; border-radius: 2px; flex-shrink: 0; }
+  .phase-chevron { margin-left: auto; font-size: 10px; color: var(--text-muted); }
+  .phase-header-bar { position: relative; height: 34px; }
+  .phase-bar-bg   { position: absolute; top: 50%; transform: translateY(-50%); height: 5px; border-radius: 3px; opacity: 0.2; }
+  .phase-bar-fill { position: absolute; top: 50%; transform: translateY(-50%); height: 5px; border-radius: 3px; transition: width 0.4s; }
+  .phase-bar-label { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 10px; color: var(--text-muted); white-space: nowrap; }
+
+  /* Task rows */
+  .task-rows-wrapper { overflow: hidden; transition: max-height 0.35s ease; }
+  .task-row { display: flex; align-items: center; border-bottom: 1px solid var(--border); transition: background 0.1s; min-height: var(--row-h); }
+  .task-row:last-child { border-bottom: none; }
+  .task-row:hover { background: rgba(255,255,255,0.022); }
+  .task-label-cell { flex-shrink: 0; width: var(--label-w); min-width: var(--label-w); border-right: 1px solid var(--border); padding: 0 10px 0 16px; min-height: var(--row-h); display: flex; align-items: center; gap: 8px; }
+  .task-checkbox { flex-shrink: 0; width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--border); background: transparent; cursor: pointer; appearance: none; -webkit-appearance: none; position: relative; transition: background 0.15s, border-color 0.15s; }
+  .task-checkbox:checked { border-color: currentColor; background: currentColor; }
+  .task-checkbox:checked::after { content: ''; position: absolute; left: 3px; top: 1px; width: 4px; height: 7px; border: 2px solid #0f1117; border-top: none; border-left: none; transform: rotate(42deg); }
+
+  /* Editable task name */
+  .task-name {
+    font-size: 12px; color: var(--text-secondary); line-height: 1.4; flex: 1;
+    border-radius: 4px; padding: 2px 4px; cursor: text;
+    outline: none; transition: background 0.15s, color 0.15s;
+    word-break: break-word;
+  }
+  .task-name:focus { background: var(--surface2); color: var(--text-primary); box-shadow: 0 0 0 1.5px var(--border); }
+  .task-name[contenteditable]:hover { background: rgba(255,255,255,0.04); }
+  .task-row.completed .task-name:not(:focus) { text-decoration: line-through; color: var(--text-muted); }
+
+  /* Chart area */
+  .task-chart-cell { position: relative; min-height: var(--row-h); }
+  .grid-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); opacity: 0.35; pointer-events: none; }
+  .grid-line.month-start { opacity: 0.6; background: rgba(255,255,255,0.12); }
+  .task-bar { position: absolute; top: 50%; transform: translateY(-50%); height: var(--bar-h); border-radius: 5px; cursor: pointer; transition: filter 0.15s, opacity 0.2s; display: flex; align-items: center; padding: 0 7px; overflow: hidden; min-width: 4px; }
+  .task-bar:hover { filter: brightness(1.18); }
+  .task-bar-label { font-size: 10px; font-weight: 600; color: rgba(255,255,255,0.9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+  .task-row.completed .task-bar { opacity: var(--complete-opacity); }
+  .today-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--today-line); pointer-events: none; z-index: 15; box-shadow: 0 0 8px rgba(245,166,35,0.45); }
+  .today-line::before { content: '▼'; position: absolute; top: -1px; left: 50%; transform: translateX(-50%); color: var(--today-line); font-size: 8px; }
+
+  /* Tooltip */
+  .tooltip { position: fixed; background: #2a2f45; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 12px; color: var(--text-primary); pointer-events: none; opacity: 0; transition: opacity 0.12s; z-index: 200; max-width: 250px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+  .tooltip.visible { opacity: 1; }
+  .tooltip-phase { font-size: 10px; color: var(--text-muted); margin-bottom: 3px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .tooltip-title { font-weight: 600; margin-bottom: 6px; }
+  .tooltip-row { display: flex; justify-content: space-between; gap: 16px; color: var(--text-secondary); margin-top: 3px; }
+  .tooltip-val { color: var(--text-primary); font-weight: 500; }
+
+  /* ═══ KANBAN ═══════════════════════════════════════════════ */
+  .kanban-section { margin-top: 36px; }
+  .kanban-section-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+  .kanban-title { font-size: 16px; font-weight: 700; }
+  .kanban-subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .view-toggle { display: flex; gap: 4px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+  .view-btn { padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; border: none; background: transparent; color: var(--text-muted); transition: background 0.15s, color 0.15s; }
+  .view-btn.active { background: var(--surface); color: var(--text-primary); }
+
+  .kanban-board { display: grid; grid-template-columns: repeat(3,1fr); gap: 14px; }
+  @media (max-width: 860px) { .kanban-board { grid-template-columns: 1fr; } }
+  .kanban-col { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+  .kanban-col-header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: var(--surface2); }
+  .kanban-col-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; }
+  .kanban-col-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .kanban-col-count { font-size: 11px; background: var(--border); border-radius: 10px; padding: 2px 8px; color: var(--text-muted); }
+  .kanban-cards { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 60px; }
+
+  .kanban-phase-board { display: flex; flex-direction: column; gap: 20px; }
+  .kanban-phase-group { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .kanban-phase-group-header { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; background: var(--surface2); }
+  .kanban-phase-group-bar { width: 4px; height: 20px; border-radius: 2px; flex-shrink: 0; }
+  .kanban-phase-group-title { font-size: 13px; font-weight: 700; flex: 1; }
+  .kanban-phase-group-dates { font-size: 11px; color: var(--text-muted); }
+  .kanban-phase-group-progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-muted); }
+  .mini-progress-track { width: 60px; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .mini-progress-fill { height: 100%; border-radius: 2px; transition: width 0.4s; }
+  .kanban-phase-tasks { padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* Kanban card */
+  .k-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 11px 13px; cursor: default; transition: border-color 0.15s, transform 0.1s; position: relative; overflow: hidden; }
+  .k-card:hover { border-color: var(--text-muted); transform: translateY(-1px); }
+  .k-card-accent { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
+  .k-card-body { padding-left: 8px; }
+  .k-card-phase { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
+  .k-card-title {
+    font-size: 13px; font-weight: 500; color: var(--text-primary); line-height: 1.4; margin-bottom: 8px;
+    outline: none; border-radius: 3px; padding: 1px 3px; cursor: text;
+    transition: background 0.12s, text-decoration 0.15s, color 0.15s;
+  }
+  .k-card-title:focus { background: rgba(255,255,255,0.06); box-shadow: 0 0 0 1.5px var(--border); }
+  .k-card-title[contenteditable]:hover { background: rgba(255,255,255,0.04); }
+  .k-card.done .k-card-title:not(:focus) { text-decoration: line-through; color: var(--text-muted); }
+  .k-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .k-card-dates { font-size: 10.5px; color: var(--text-muted); }
+  .k-card-duration { font-size: 10px; background: var(--border); border-radius: 4px; padding: 2px 6px; color: var(--text-secondary); }
+
+  /* Clickable status badge */
+  .k-card-status {
+    margin-left: auto; font-size: 10px; padding: 2px 8px; border-radius: 10px; font-weight: 600;
+    border: 1px solid; cursor: pointer; user-select: none;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+  .k-card-status:hover { filter: brightness(1.2); }
+  .k-card-status.todo     { color: var(--text-muted); border-color: var(--border); background: transparent; }
+  .k-card-status.todo:hover { color: #f7c94f; border-color: rgba(247,201,79,0.4); background: rgba(247,201,79,0.07); }
+  .k-card-status.active   { color: #f7c94f; border-color: rgba(247,201,79,0.35); background: rgba(247,201,79,0.08); }
+  .k-card-status.active:hover { color: var(--text-muted); border-color: var(--border); background: transparent; }
+  .k-card-status.done-s   { color: #34c38a; border-color: rgba(52,195,138,0.3);  background: rgba(52,195,138,0.07); }
+
+  .k-card-checkbox-row { display: flex; align-items: flex-start; gap: 9px; }
+  .k-card-cb { flex-shrink: 0; margin-top: 2px; width: 15px; height: 15px; border-radius: 4px; border: 1.5px solid var(--border); background: transparent; cursor: pointer; appearance: none; -webkit-appearance: none; position: relative; transition: background 0.15s, border-color 0.15s; }
+  .k-card-cb:checked { border-color: currentColor; background: currentColor; }
+  .k-card-cb:checked::after { content: ''; position: absolute; left: 2px; top: 1px; width: 5px; height: 7px; border: 2px solid #0f1117; border-top: none; border-left: none; transform: rotate(42deg); }
+  .kanban-phase-tasks .k-card { min-width: 200px; flex: 1; }
+
+  /* Edit hint */
+  .edit-hint { font-size: 10px; color: var(--text-muted); margin-bottom: 12px; display: flex; align-items: center; gap: 5px; }
+  .edit-hint-icon { font-size: 11px; }
+
+  /* Resize handles on bars */
+  .bar-handle {
+    position: absolute; top: 0; bottom: 0; width: 7px;
+    cursor: ew-resize; z-index: 5;
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; transition: opacity 0.15s;
+  }
+  .bar-handle::after { content: ''; width: 2px; height: 10px; background: rgba(255,255,255,0.6); border-radius: 2px; }
+  .bar-handle.left  { left: 0; border-radius: 5px 0 0 5px; }
+  .bar-handle.right { right: 0; border-radius: 0 5px 5px 0; }
+  .task-bar:hover .bar-handle { opacity: 1; }
+  .task-bar.dragging { opacity: 0.85; cursor: ew-resize; }
+  .task-bar.dragging .bar-handle { opacity: 1; }
+
+  /* Delete button */
+  .task-delete-btn {
+    flex-shrink: 0; margin-left: auto;
+    width: 18px; height: 18px; border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: var(--text-muted); cursor: pointer;
+    opacity: 0; transition: opacity 0.15s, background 0.15s, color 0.15s;
+    border: none; background: transparent; line-height: 1;
+  }
+  .task-label-cell:hover .task-delete-btn { opacity: 1; }
+  .task-delete-btn:hover { background: rgba(247,132,90,0.18); color: #f7845a; }
+
+  /* Add task row */
+  .add-task-row {
+    display: flex; align-items: center;
+    border-bottom: 1px dashed var(--border);
+    min-height: 36px; cursor: pointer;
+    transition: background 0.1s;
+  }
+  .add-task-row:hover { background: rgba(255,255,255,0.03); }
+  .add-task-row:last-child { border-bottom: none; }
+  .add-task-btn {
+    flex-shrink: 0; width: var(--label-w); min-width: var(--label-w);
+    border-right: 1px solid var(--border);
+    padding: 0 16px; min-height: 36px;
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--text-muted);
+    transition: color 0.15s;
+  }
+  .add-task-row:hover .add-task-btn { color: var(--text-secondary); }
+  .add-task-chart-spacer { flex: 1; min-height: 36px; }
+</style>
+</head>
+<body>
+
+<div class="app-header">
+  <div>
+    <div class="app-title">JOBMAXUS</div>
+    <div class="app-subtitle">Project Gantt · Aug 7 – Sep 30, 2026 · Working days only</div>
+  </div>
+  <div class="header-meta">
+    <div class="badge today" id="today-badge">Today: —</div>
+    <div class="badge" id="save-badge" style="color:#34c38a;border-color:rgba(52,195,138,0.4);cursor:default">✓ Auto-saved</div>
+    <div class="badge" onclick="resetAll()" style="cursor:pointer;color:#f7845a;border-color:rgba(247,132,90,0.35)" title="Clear all saved data and reset to defaults">↺ Reset</div>
+    <div class="progress-pill">
+      <span id="progress-text">0 / 20 tasks</span>
+      <div class="progress-bar-wrap"><div class="progress-bar-fill" id="global-progress" style="width:0%"></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="stats-row" id="stats-row"></div>
+<div class="legend" id="legend"></div>
+<div class="edit-hint"><span class="edit-hint-icon">✏️</span> Click any task name to edit it directly</div>
+
+<div class="chart-wrapper">
+  <div class="chart-scroll">
+    <div class="ruler-row" id="ruler-row">
+      <div class="ruler-label-spacer">Task</div>
+      <div class="ruler-dates" id="ruler-dates"></div>
+    </div>
+    <div id="phases-container"></div>
+  </div>
+</div>
+
+<div class="kanban-section">
+  <div class="kanban-section-header">
+    <div>
+      <div class="kanban-title">Task Board</div>
+      <div class="kanban-subtitle">Click a status badge to toggle · Click task name to edit · Synced with Gantt</div>
+    </div>
+    <div class="view-toggle">
+      <button class="view-btn active" id="btn-status" onclick="switchView('status')">By Status</button>
+      <button class="view-btn" id="btn-phase" onclick="switchView('phase')">By Phase</button>
+    </div>
+  </div>
+  <div id="kanban-status-view">
+    <div class="kanban-board">
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <div class="kanban-col-title"><div class="kanban-col-dot" style="background:#5c6380"></div>To Do</div>
+          <div class="kanban-col-count" id="count-todo">0</div>
+        </div>
+        <div class="kanban-cards" id="cards-todo"></div>
+      </div>
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <div class="kanban-col-title"><div class="kanban-col-dot" style="background:#f7c94f"></div>In Progress</div>
+          <div class="kanban-col-count" id="count-active">0</div>
+        </div>
+        <div class="kanban-cards" id="cards-active"></div>
+      </div>
+      <div class="kanban-col">
+        <div class="kanban-col-header">
+          <div class="kanban-col-title"><div class="kanban-col-dot" style="background:#34c38a"></div>Done</div>
+          <div class="kanban-col-count" id="count-done">0</div>
+        </div>
+        <div class="kanban-cards" id="cards-done"></div>
+      </div>
+    </div>
+  </div>
+  <div id="kanban-phase-view" style="display:none">
+    <div class="kanban-phase-board" id="phase-board"></div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ── Working-days engine ───────────────────────────────────────────────────────
+function parseDate(str) { const [y,m,d]=str.split('-').map(Number); return new Date(y,m-1,d); }
+function dateKey(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+function buildWorkdays(s, e) {
+  const days=[], sd=parseDate(s), ed=parseDate(e); let d=new Date(sd);
+  while(d<=ed){ const dow=d.getDay(); if(dow!==0&&dow!==6) days.push(new Date(d)); d=new Date(d.getTime()+86400000); }
+  return days;
+}
+const WORKDAYS = buildWorkdays('2026-08-07','2026-09-30');
+const TOTAL_WD = WORKDAYS.length;
+const DAY_PCT  = 100 / TOTAL_WD;
+const MIN_DAY_PX = 30;
+const CHART_WIDTH = Math.max(TOTAL_WD * MIN_DAY_PX, 900);
+
+const wdIndex = {};
+WORKDAYS.forEach((d,i) => wdIndex[dateKey(d)] = i);
+
+function nearestWdIdx(str) {
+  const t = parseDate(str);
+  for(let o=0; o<=4; o++){
+    const f=new Date(t.getTime()+o*86400000), b=new Date(t.getTime()-o*86400000);
+    if(wdIndex[dateKey(f)]!==undefined) return wdIndex[dateKey(f)];
+    if(wdIndex[dateKey(b)]!==undefined) return wdIndex[dateKey(b)];
+  }
+  return 0;
+}
+function pctStart(str) { return nearestWdIdx(str) * DAY_PCT; }
+function pctEnd(str)   { return (nearestWdIdx(str)+1) * DAY_PCT; }
+function todayPct() {
+  const t=new Date(); t.setHours(0,0,0,0); const k=dateKey(t);
+  if(wdIndex[k]!==undefined) return wdIndex[k]*DAY_PCT + DAY_PCT/2;
+  for(let i=1;i<=3;i++){ const p=new Date(t.getTime()-i*86400000); if(wdIndex[dateKey(p)]!==undefined) return (wdIndex[dateKey(p)]+1)*DAY_PCT; }
+  return null;
+}
+function workdayCount(s, e) { return Math.abs(nearestWdIdx(e) - nearestWdIdx(s)) + 1; }
+
+const DAYS_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function formatDate(str) {
+  const d = parseDate(str);
+  const dow = DAYS_SHORT[d.getDay()];
+  return `${dow} ${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}`;
+}
+function formatDateShort(str) {
+  const d = parseDate(str);
+  const dow = DAYS_SHORT[d.getDay()];
+  return `${dow} ${d.getDate()}`;
+}
+
+// ── Data ──────────────────────────────────────────────────────────────────────
+const PHASES = [
+  { id:'p1', label:'Phase 1 — Foundation', color:'#4f8ef7',
+    start:'2026-08-07', end:'2026-08-14',
+    tasks:[
+      { id:'t1',  label:'Study WordPress / webapp basics', start:'2026-08-07', end:'2026-08-11' },
+      { id:'t2',  label:'Plan multi-tenant architecture',  start:'2026-08-12', end:'2026-08-13' },
+      { id:'t1d', label:'Documentation & notes',            start:'2026-08-14', end:'2026-08-14' },
+    ]},
+  { id:'p2', label:'Phase 2 — Company Setup UI', color:'#34c38a',
+    start:'2026-08-17', end:'2026-08-28',
+    tasks:[
+      { id:'t3',  label:'Company onboarding & rules config', start:'2026-08-17', end:'2026-08-21' },
+      { id:'t4',  label:'SD & CEO user management',          start:'2026-08-24', end:'2026-08-26' },
+      { id:'t5',  label:'Webhook URL generation per SD',     start:'2026-08-27', end:'2026-08-27' },
+      { id:'t2d', label:'Documentation & user manual',    start:'2026-08-28', end:'2026-08-28' },
+    ]},
+  { id:'p3', label:'Phase 3 — Webhook Receiver', color:'#a87cf7',
+    start:'2026-08-28', end:'2026-09-11',
+    tasks:[
+      { id:'t6',  label:'Build webhook endpoint',            start:'2026-08-28', end:'2026-09-04' },
+      { id:'t7',  label:'Parse transcript + meeting type',   start:'2026-09-07', end:'2026-09-09' },
+      { id:'t8',  label:'Map payload to SD & company rules', start:'2026-09-10', end:'2026-09-10' },
+      { id:'t3d', label:'Documentation & user manual',    start:'2026-09-11', end:'2026-09-11' },
+    ]},
+  { id:'p4', label:'Phase 4 — AI Evaluation Engine', color:'#f7845a',
+    start:'2026-09-04', end:'2026-09-18',
+    tasks:[
+      { id:'t9',  label:'Claude AI evaluation prompt', start:'2026-09-07', end:'2026-09-11' },
+      { id:'t10', label:'CEO report auto-generation',  start:'2026-09-14', end:'2026-09-16' },
+      { id:'t11', label:'SD lesson email generation',  start:'2026-09-17', end:'2026-09-17' },
+      { id:'t4d', label:'Documentation & user manual', start:'2026-09-18', end:'2026-09-18' },
+    ]},
+  { id:'p5', label:'Phase 5 — Dashboard & Automation', color:'#f7c94f',
+    start:'2026-09-18', end:'2026-09-25',
+    tasks:[
+      { id:'t12', label:'Weekly report dashboard',           start:'2026-09-18', end:'2026-09-21' },
+      { id:'t13', label:'Auto-email pipeline (CEO + SD)',    start:'2026-09-22', end:'2026-09-24' },
+      { id:'t5d', label:'Documentation & user manual',   start:'2026-09-25', end:'2026-09-25' },
+    ]},
+  { id:'p6', label:'Phase 6 — Testing', color:'#4fd4e0',
+    start:'2026-09-28', end:'2026-09-30',
+    tasks:[
+      { id:'t14', label:'End-to-end testing & bug fixes',   start:'2026-09-28', end:'2026-09-29' },
+      { id:'t6d', label:'Final documentation & user manual',    start:'2026-09-30', end:'2026-09-30' },
+    ]},
+];
+
+// ── Persistence (localStorage) ────────────────────────────────────────────────
+const LS_KEY = 'jobmaxus_gantt_v2';
+function saveState() {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify({ doneState, manualStatus, labelState, taskDates, customTasks }));
+  } catch(e) {}
+}
+function loadState() {
+  try { const r=localStorage.getItem(LS_KEY); return r ? JSON.parse(r) : null; } catch(e) { return null; }
+}
+
+// ── State ─────────────────────────────────────────────────────────────────────
+const collapsed    = {};
+const doneState    = {};   // taskId -> bool
+const manualStatus = {};   // taskId -> 'auto'|'todo'|'active'
+const labelState   = {};   // taskId -> string
+const taskDates    = {};   // taskId -> { start, end }  (drag overrides)
+const customTasks  = [];   // { id, phaseId, label, start, end }
+
+const saved = loadState();
+
+// restore custom tasks first (so they exist when we init state below)
+if (saved?.customTasks) {
+  saved.customTasks.forEach(ct => {
+    customTasks.push(ct);
+    const ph = PHASES.find(p => p.id === ct.phaseId);
+    if (ph && !ph.tasks.find(t => t.id === ct.id))
+      ph.tasks.push({ id:ct.id, label:ct.label, start:ct.start, end:ct.end });
+  });
+}
+
+PHASES.forEach(ph => ph.tasks.forEach(t => {
+  doneState[t.id]    = saved?.doneState?.[t.id]    ?? false;
+  manualStatus[t.id] = saved?.manualStatus?.[t.id] ?? 'auto';
+  labelState[t.id]   = saved?.labelState?.[t.id]   ?? t.label;
+  if (saved?.taskDates?.[t.id]) { taskDates[t.id] = saved.taskDates[t.id]; t.start = taskDates[t.id].start; t.end = taskDates[t.id].end; }
+  if (saved?.labelState?.[t.id]) t.label = saved.labelState[t.id];
+}));
+
+// helpers that respect drag overrides
+function getStart(task) { return taskDates[task.id]?.start ?? task.start; }
+function getEnd(task)   { return taskDates[task.id]?.end   ?? task.end; }
+
+let currentView = 'status';
+
+// ── Status logic ──────────────────────────────────────────────────────────────
+function taskStatus(task) {
+  if (doneState[task.id]) return 'done';
+  if (manualStatus[task.id] === 'active') return 'active';
+  if (manualStatus[task.id] === 'todo')   return 'todo';
+  // auto: date-based
+  const today = new Date(); today.setHours(0,0,0,0);
+  const s = parseDate(getStart(task)), e = parseDate(getEnd(task));
+  return (today >= s && today <= e) ? 'active' : 'todo';
+}
+function cycleStatus(task) {
+  if (doneState[task.id]) return;
+  const cur = taskStatus(task);
+  manualStatus[task.id] = cur === 'active' ? 'todo' : 'active';
+  saveState();
+  updateAll();
+}
+
+// ── Label sync ────────────────────────────────────────────────────────────────
+function applyLabel(taskId, value) {
+  const v = value.trim() || labelState[taskId];
+  labelState[taskId] = v;
+  // update all DOM elements that display this task label
+  document.querySelectorAll(`[data-label-id="${taskId}"]`).forEach(el => {
+    if (el.textContent !== v) el.textContent = v;
+  });
+  // update bar label
+  const barEl = document.querySelector(`[data-bar-label="${taskId}"]`);
+  if (barEl) {
+    const task = PHASES.flatMap(p=>p.tasks).find(t=>t.id===taskId);
+    if (task) barEl.textContent = `${formatDateShort(task.start)}–${formatDateShort(task.end)}`;
+  }
+}
+function makeEditable(el, taskId) {
+  el.setAttribute('contenteditable', 'true');
+  el.setAttribute('data-label-id', taskId);
+  el.setAttribute('spellcheck', 'false');
+  el.textContent = labelState[taskId];
+  el.addEventListener('focus', () => { el.dataset.before = el.textContent; });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
+    if (e.key === 'Escape') { el.textContent = el.dataset.before; el.blur(); }
+  });
+  el.addEventListener('blur', () => {
+    const v = el.textContent.trim();
+    if (!v) { el.textContent = labelState[taskId]; return; }
+    applyLabel(taskId, v);
+    const t = PHASES.flatMap(p=>p.tasks).find(x=>x.id===taskId);
+    if (t) t.label = v;
+    const ct = customTasks.find(x=>x.id===taskId);
+    if (ct) ct.label = v;
+    saveState();
+  });
+}
+
+// ── Ruler ─────────────────────────────────────────────────────────────────────
+function buildRuler() {
+  const rd = document.getElementById('ruler-dates');
+  rd.style.width = rd.style.minWidth = CHART_WIDTH + 'px';
+  const today = new Date(); today.setHours(0,0,0,0);
+  WORKDAYS.forEach((d, i) => {
+    const tick = document.createElement('div'); tick.className = 'ruler-day';
+    if (d.getDate() === 1) tick.classList.add('month-start');
+    if (dateKey(d) === dateKey(today)) tick.classList.add('is-today');
+    tick.style.left  = (i * DAY_PCT) + '%';
+    tick.style.width = DAY_PCT + '%';
+    const showMonth = d.getDate() === 1 || i === 0;
+    const mon = d.toLocaleDateString('en-US',{month:'short'}).toUpperCase();
+    const dow = DAYS_SHORT[d.getDay()];
+    tick.innerHTML = `
+      <div class="ruler-day-month" style="${showMonth?'':'opacity:0'}">${mon}</div>
+      <div class="ruler-day-dow">${dow}</div>
+      <div class="ruler-day-num">${d.getDate()}</div>`;
+    rd.appendChild(tick);
+  });
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function addGridLines(el) {
+  WORKDAYS.forEach((d,i) => {
+    const gl = document.createElement('div');
+    gl.className = 'grid-line' + (d.getDate()===1 ? ' month-start' : '');
+    gl.style.left = (i * DAY_PCT) + '%';
+    el.appendChild(gl);
+  });
+}
+function addTodayLine(el) {
+  const p = todayPct(); if (p===null) return;
+  const l = document.createElement('div'); l.className = 'today-line'; l.style.left = p + '%';
+  el.appendChild(l);
+}
+
+// ── Tooltip ───────────────────────────────────────────────────────────────────
+const tooltip = document.getElementById('tooltip');
+function showTooltip(e, phase, task) {
+  const wd = workdayCount(task.start, task.end);
+  tooltip.innerHTML = `
+    <div class="tooltip-phase">${phase.label}</div>
+    <div class="tooltip-title">${labelState[task.id]}</div>
+    <div class="tooltip-row"><span>Start</span><span class="tooltip-val">${formatDate(task.start)}</span></div>
+    <div class="tooltip-row"><span>End</span><span class="tooltip-val">${formatDate(task.end)}</span></div>
+    <div class="tooltip-row"><span>Working days</span><span class="tooltip-val">${wd}</span></div>
+    <div class="tooltip-row"><span>Status</span><span class="tooltip-val">${taskStatus(task)==='done'?'✓ Done':taskStatus(task)==='active'?'⚡ In Progress':'○ To Do'}</span></div>`;
+  tooltip.classList.add('visible'); positionTooltip(e);
+}
+function positionTooltip(e) {
+  const tw=tooltip.offsetWidth, th=tooltip.offsetHeight;
+  let x=e.clientX+14, y=e.clientY-10;
+  if(x+tw>window.innerWidth-16) x=e.clientX-tw-14;
+  if(y+th>window.innerHeight-16) y=window.innerHeight-th-16;
+  tooltip.style.left=x+'px'; tooltip.style.top=y+'px';
+}
+function hideTooltip() { tooltip.classList.remove('visible'); }
+
+// ── Bar resize logic ──────────────────────────────────────────────────────────
+let dragState = null;
+
+function xToWdIdx(chartCell, clientX) {
+  const rect = chartCell.getBoundingClientRect();
+  const relX  = clientX - rect.left;
+  const frac  = Math.max(0, Math.min(1, relX / rect.width));
+  return Math.min(TOTAL_WD - 1, Math.max(0, Math.floor(frac * TOTAL_WD)));
+}
+
+function attachResize(bar, chartCell, task) {
+  const hL = document.createElement('div'); hL.className = 'bar-handle left';
+  const hR = document.createElement('div'); hR.className = 'bar-handle right';
+  bar.append(hL, hR);
+
+  function startDrag(e, side) {
+    e.stopPropagation(); e.preventDefault();
+    hideTooltip();
+    bar.classList.add('dragging');
+    dragState = { side, task, bar, chartCell,
+      origStart: getStart(task), origEnd: getEnd(task) };
+
+    function onMove(ev) {
+      if (!dragState) return;
+      const idx = xToWdIdx(chartCell, ev.clientX);
+      const date = dateKey(WORKDAYS[idx]);
+      const { side, task, bar } = dragState;
+      let newStart = getStart(task), newEnd = getEnd(task);
+      if (side === 'left') {
+        newStart = date;
+        if (nearestWdIdx(newStart) >= nearestWdIdx(newEnd)) newStart = dateKey(WORKDAYS[Math.max(0, nearestWdIdx(newEnd)-1)]);
+      } else {
+        newEnd = date;
+        if (nearestWdIdx(newEnd) <= nearestWdIdx(newStart)) newEnd = dateKey(WORKDAYS[Math.min(TOTAL_WD-1, nearestWdIdx(newStart)+1)]);
+      }
+      taskDates[task.id] = { start: newStart, end: newEnd };
+      task.start = newStart; task.end = newEnd;
+      // live-update bar position
+      const lp = pctStart(newStart), rp = pctEnd(newEnd), wp = Math.max(rp-lp, DAY_PCT);
+      bar.style.left = lp + '%'; bar.style.width = wp + '%';
+    }
+    function onUp() {
+      bar.classList.remove('dragging');
+      dragState = null;
+      saveState();
+      updateAll();
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+  hL.addEventListener('mousedown', e => startDrag(e, 'left'));
+  hR.addEventListener('mousedown', e => startDrag(e, 'right'));
+}
+
+// ── Delete task ───────────────────────────────────────────────────────────────
+function deleteTask(task, phase, row) {
+  if (!confirm(`Delete "${labelState[task.id] || task.label}"?`)) return;
+  // remove from phase.tasks
+  const idx = phase.tasks.findIndex(t => t.id === task.id);
+  if (idx !== -1) phase.tasks.splice(idx, 1);
+  // remove from customTasks if it's a custom one
+  const ci = customTasks.findIndex(t => t.id === task.id);
+  if (ci !== -1) customTasks.splice(ci, 1);
+  // clean up state
+  delete doneState[task.id]; delete manualStatus[task.id];
+  delete labelState[task.id]; delete taskDates[task.id];
+  row.remove();
+  saveState(); updateAll();
+}
+
+// ── Add custom task ───────────────────────────────────────────────────────────
+function addTaskToPhase(phase, wrapper) {
+  // find the last end date in this phase
+  const lastEnd = phase.tasks.reduce((max, t) => {
+    const i = nearestWdIdx(getEnd(t)); return i > max ? i : max;
+  }, nearestWdIdx(phase.start));
+  const newIdx = Math.min(lastEnd + 1, TOTAL_WD - 1);
+  const newStart = dateKey(WORKDAYS[newIdx]);
+  const newEnd   = newStart;
+  const newId    = 'custom_' + Date.now();
+
+  const newTask  = { id: newId, label: 'New task', start: newStart, end: newEnd };
+  phase.tasks.push(newTask);
+  customTasks.push({ id: newId, phaseId: phase.id, label: 'New task', start: newStart, end: newEnd });
+  doneState[newId]    = false;
+  manualStatus[newId] = 'auto';
+  labelState[newId]   = 'New task';
+
+  // insert row before the add-task-row
+  const addRow = wrapper.querySelector('.add-task-row');
+  const row = buildTaskRow(newTask, phase);
+  wrapper.insertBefore(row, addRow);
+  wrapper.style.maxHeight = wrapper.scrollHeight + 'px';
+
+  // focus the label immediately
+  const nameEl = row.querySelector('.task-name');
+  if (nameEl) { nameEl.focus(); const range=document.createRange(); range.selectNodeContents(nameEl); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(range); }
+
+  saveState();
+  updateAll();
+}
+
+// ── Build a single task row ───────────────────────────────────────────────────
+function buildTaskRow(task, phase) {
+  const row = document.createElement('div');
+  row.className = 'task-row' + (doneState[task.id] ? ' completed' : '');
+  row.setAttribute('data-task', task.id);
+
+  const labelCell = document.createElement('div'); labelCell.className = 'task-label-cell';
+  const cb = document.createElement('input'); cb.type='checkbox'; cb.className='task-checkbox'; cb.checked=doneState[task.id]; cb.style.color=phase.color;
+  cb.addEventListener('change', () => {
+    doneState[task.id] = cb.checked;
+    if(cb.checked) manualStatus[task.id]='auto';
+    row.classList.toggle('completed', cb.checked);
+    saveState(); updateAll();
+  });
+  const nameEl = document.createElement('span'); nameEl.className = 'task-name';
+  makeEditable(nameEl, task.id);
+  const delBtn = document.createElement('button'); delBtn.className = 'task-delete-btn'; delBtn.title = 'Delete task'; delBtn.textContent = '×';
+  delBtn.addEventListener('click', e => { e.stopPropagation(); deleteTask(task, phase, row); });
+  labelCell.append(cb, nameEl, delBtn); row.appendChild(labelCell);
+
+  const chartCell = document.createElement('div'); chartCell.className='task-chart-cell';
+  chartCell.style.width = chartCell.style.minWidth = CHART_WIDTH + 'px';
+  addGridLines(chartCell);
+
+  const lp = pctStart(getStart(task)), rp = pctEnd(getEnd(task)), wp = Math.max(rp-lp, DAY_PCT);
+  const bar = document.createElement('div'); bar.className='task-bar'; bar.style.cssText=`left:${lp}%;width:${wp}%;background:${phase.color}`;
+  const blt = document.createElement('span'); blt.className='task-bar-label'; blt.setAttribute('data-bar-label', task.id);
+  bar.appendChild(blt);
+  bar.addEventListener('mouseenter', e => { if(!dragState) showTooltip(e, phase, task); });
+  bar.addEventListener('mousemove',  e => { if(!dragState) positionTooltip(e); });
+  bar.addEventListener('mouseleave', hideTooltip);
+  attachResize(bar, chartCell, task);
+  chartCell.appendChild(bar); addTodayLine(chartCell); row.appendChild(chartCell);
+  return row;
+}
+
+// ── Gantt ─────────────────────────────────────────────────────────────────────
+function buildChart() {
+  const container = document.getElementById('phases-container'); container.innerHTML = '';
+  PHASES.forEach(phase => {
+    const group = document.createElement('div');
+
+    const phHeader = document.createElement('div'); phHeader.className = 'phase-header';
+    const phLabel  = document.createElement('div'); phLabel.className = 'phase-header-label';
+    const cb2 = document.createElement('div'); cb2.className = 'phase-color-bar'; cb2.style.background = phase.color;
+    const ns  = document.createElement('span'); ns.style.cssText = `color:${phase.color};font-size:11.5px;font-weight:700`; ns.textContent = phase.label;
+    const chv = document.createElement('span'); chv.className = 'phase-chevron'; chv.textContent = '▼';
+    phLabel.append(cb2, ns, chv); phHeader.appendChild(phLabel);
+
+    const phBar = document.createElement('div'); phBar.className = 'phase-header-bar';
+    phBar.style.width = phBar.style.minWidth = CHART_WIDTH + 'px';
+    const sP=pctStart(phase.start), eP=pctEnd(phase.end), wP=eP-sP;
+    const bg = document.createElement('div'); bg.className='phase-bar-bg'; bg.style.cssText=`left:${sP}%;width:${wP}%;background:${phase.color}`;
+    const fi = document.createElement('div'); fi.className='phase-bar-fill'; fi.style.cssText=`left:${sP}%;background:${phase.color}`;
+    fi.setAttribute('data-start',sP); fi.setAttribute('data-width',wP); fi.setAttribute('data-phase-id',phase.id);
+    const bl = document.createElement('div'); bl.className='phase-bar-label'; bl.textContent=`${formatDate(phase.start)} → ${formatDate(phase.end)}`;
+    addGridLines(phBar); phBar.append(bg,fi,bl); phHeader.appendChild(phBar); group.appendChild(phHeader);
+
+    const wrapper = document.createElement('div'); wrapper.className='task-rows-wrapper'; wrapper.style.maxHeight='2000px';
+    phHeader.addEventListener('click', () => {
+      collapsed[phase.id] = !collapsed[phase.id];
+      chv.textContent = collapsed[phase.id] ? '▶' : '▼';
+      wrapper.style.maxHeight = collapsed[phase.id] ? '0' : wrapper.scrollHeight + 'px';
+    });
+
+    phase.tasks.forEach(task => wrapper.appendChild(buildTaskRow(task, phase)));
+
+    // ── Add task row ──
+    const addRow = document.createElement('div'); addRow.className = 'add-task-row';
+    const addBtn = document.createElement('div'); addBtn.className = 'add-task-btn';
+    addBtn.innerHTML = `<span style="font-size:15px;line-height:1">+</span> Add task`;
+    const addSpacer = document.createElement('div'); addSpacer.className = 'add-task-chart-spacer';
+    addSpacer.style.width = CHART_WIDTH + 'px';
+    addRow.append(addBtn, addSpacer);
+    addRow.addEventListener('click', () => addTaskToPhase(phase, wrapper));
+    wrapper.appendChild(addRow);
+
+    group.appendChild(wrapper); container.appendChild(group);
+  });
+}
+
+// ── Kanban ────────────────────────────────────────────────────────────────────
+function makeCard(task, phase, showPhaseLabel) {
+  const st  = taskStatus(task);
+  const wd  = workdayCount(getStart(task), getEnd(task));
+  const statusLabel = st==='done' ? '✓ Done' : st==='active' ? '⚡ In Progress' : '○ To Do';
+  const statusClass = st==='done' ? 'done-s' : st==='active' ? 'active' : 'todo';
+
+  const card = document.createElement('div');
+  card.className = 'k-card' + (doneState[task.id] ? ' done' : '');
+  card.setAttribute('data-k-task', task.id);
+
+  // accent
+  const acc = document.createElement('div'); acc.className='k-card-accent'; acc.style.background=phase.color;
+  // body
+  const body = document.createElement('div'); body.className='k-card-body';
+  // checkbox row
+  const cbrow = document.createElement('div'); cbrow.className='k-card-checkbox-row';
+  const kcb = document.createElement('input'); kcb.type='checkbox'; kcb.className='k-card-cb'; kcb.style.color=phase.color; kcb.checked=doneState[task.id];
+  kcb.addEventListener('change', function(){
+    doneState[task.id] = this.checked;
+    if(this.checked) manualStatus[task.id]='auto';
+    const ganttCb = document.querySelector(`[data-task="${task.id}"] .task-checkbox`);
+    if(ganttCb){ ganttCb.checked=this.checked; ganttCb.closest('.task-row').classList.toggle('completed',this.checked); }
+    saveState();
+    updateAll();
+  });
+
+  const inner = document.createElement('div'); inner.style.flex='1';
+  if(showPhaseLabel){ const ph=document.createElement('div'); ph.className='k-card-phase'; ph.textContent=phase.label; inner.appendChild(ph); }
+
+  // Editable title
+  const titleEl = document.createElement('div'); titleEl.className='k-card-title';
+  makeEditable(titleEl, task.id);
+
+  // Meta row
+  const meta = document.createElement('div'); meta.className='k-card-meta';
+  const dates = document.createElement('span'); dates.className='k-card-dates'; dates.textContent=`${formatDate(getStart(task))} → ${formatDate(getEnd(task))}`;
+  const dur   = document.createElement('span'); dur.className='k-card-duration'; dur.textContent=`${wd} wd`;
+  const stBadge = document.createElement('span'); stBadge.className=`k-card-status ${statusClass}`; stBadge.textContent=statusLabel;
+  stBadge.title = st==='done' ? 'Use checkbox to mark done' : 'Click to toggle In Progress / To Do';
+  stBadge.addEventListener('click', e => { e.stopPropagation(); if(!doneState[task.id]) cycleStatus(task); });
+
+  meta.append(dates, dur, stBadge);
+  inner.append(titleEl, meta);
+  cbrow.append(kcb, inner);
+  body.appendChild(cbrow);
+  card.append(acc, body);
+  return card;
+}
+
+function switchView(v) {
+  currentView = v;
+  document.getElementById('kanban-status-view').style.display = v==='status' ? '' : 'none';
+  document.getElementById('kanban-phase-view').style.display  = v==='phase'  ? '' : 'none';
+  document.getElementById('btn-status').classList.toggle('active', v==='status');
+  document.getElementById('btn-phase').classList.toggle('active', v==='phase');
+  buildKanban();
+}
+
+function buildKanban() {
+  if(currentView==='status'){
+    const tEl=document.getElementById('cards-todo'), aEl=document.getElementById('cards-active'), dEl=document.getElementById('cards-done');
+    tEl.innerHTML=''; aEl.innerHTML=''; dEl.innerHTML='';
+    let ct=0,ca=0,cd=0;
+    PHASES.forEach(ph => ph.tasks.forEach(t => {
+      const st=taskStatus(t), card=makeCard(t,ph,true);
+      if(st==='done'){dEl.appendChild(card);cd++;}
+      else if(st==='active'){aEl.appendChild(card);ca++;}
+      else{tEl.appendChild(card);ct++;}
+    }));
+    document.getElementById('count-todo').textContent   = ct;
+    document.getElementById('count-active').textContent = ca;
+    document.getElementById('count-done').textContent   = cd;
+  } else {
+    const board=document.getElementById('phase-board'); board.innerHTML='';
+    PHASES.forEach(ph => {
+      const dn=ph.tasks.filter(t=>doneState[t.id]).length, pp=ph.tasks.length?dn/ph.tasks.length:0;
+      const grp=document.createElement('div'); grp.className='kanban-phase-group';
+      grp.innerHTML=`
+        <div class="kanban-phase-group-header">
+          <div class="kanban-phase-group-bar" style="background:${ph.color}"></div>
+          <div class="kanban-phase-group-title" style="color:${ph.color}">${ph.label}</div>
+          <div class="kanban-phase-group-dates">${formatDate(ph.start)} – ${formatDate(ph.end)}</div>
+          <div class="kanban-phase-group-progress">
+            <div class="mini-progress-track"><div class="mini-progress-fill" style="width:${pp*100}%;background:${ph.color}"></div></div>
+            <span>${dn}/${ph.tasks.length}</span>
+          </div>
+        </div>`;
+      const row=document.createElement('div'); row.className='kanban-phase-tasks';
+      ph.tasks.forEach(t=>row.appendChild(makeCard(t,ph,false)));
+      grp.appendChild(row); board.appendChild(grp);
+    });
+  }
+}
+
+// ── Stats ─────────────────────────────────────────────────────────────────────
+function buildStats(done, total) {
+  const el=document.getElementById('stats-row'); el.innerHTML='';
+  const today=new Date();
+  const tidx=wdIndex[dateKey(today)];
+  const elapsed  = tidx!==undefined ? tidx+1 : (today<parseDate('2026-08-07')?0:TOTAL_WD);
+  const remaining= tidx!==undefined ? TOTAL_WD-tidx-1 : (today<parseDate('2026-08-07')?TOTAL_WD:0);
+  const pctDone  = total?Math.round(done/total*100):0;
+  const inProg   = PHASES.flatMap(p=>p.tasks).filter(t=>taskStatus(t)==='active').length;
+  [
+    {label:'Completion',   value:pctDone+'%',         sub:`${done} of ${total} done`},
+    {label:'In Progress',  value:inProg,              sub:'tasks active now'},
+    {label:'WD Elapsed',   value:elapsed,             sub:`of ${TOTAL_WD} working days`},
+    {label:'WD Remaining', value:remaining>0?remaining:'Done!', sub:remaining>0?'until Sep 30':'Complete'},
+    {label:'Phases',       value:PHASES.length,       sub:'total phases'},
+  ].forEach(c=>{
+    const card=document.createElement('div'); card.className='stat-card';
+    card.innerHTML=`<div class="stat-label">${c.label}</div><div class="stat-value">${c.value}</div><div class="stat-sub">${c.sub}</div>`;
+    el.appendChild(card);
+  });
+}
+
+// ── Update all ────────────────────────────────────────────────────────────────
+function updateAll() {
+  const all=PHASES.flatMap(p=>p.tasks);
+  const total=all.length, done=all.filter(t=>doneState[t.id]).length;
+  document.getElementById('progress-text').textContent=`${done} / ${total} tasks`;
+  document.getElementById('global-progress').style.width=(total?Math.round(done/total*100):0)+'%';
+  PHASES.forEach(ph=>{
+    const d=ph.tasks.filter(t=>doneState[t.id]).length, p=ph.tasks.length?d/ph.tasks.length:0;
+    const fe=document.querySelector(`[data-phase-id="${ph.id}"]`);
+    if(fe) fe.style.width=(parseFloat(fe.getAttribute('data-width'))*p)+'%';
+  });
+  buildStats(done, total);
+  buildKanban();
+}
+
+// ── Legend ────────────────────────────────────────────────────────────────────
+function buildLegend() {
+  const el=document.getElementById('legend');
+  PHASES.forEach(ph=>{
+    const item=document.createElement('div'); item.className='legend-item';
+    item.innerHTML=`<div class="legend-dot" style="background:${ph.color}"></div><span>P${ph.label.split('—')[0].replace('Phase','').trim()} — ${ph.label.split('—')[1].trim()}</span>`;
+    item.addEventListener('click',()=>{
+      item.classList.toggle('dimmed'); const dim=item.classList.contains('dimmed');
+      ph.tasks.forEach(t=>{
+        const r=document.querySelector(`[data-task="${t.id}"]`); if(r) r.style.opacity=dim?'0.2':'';
+        const k=document.querySelector(`[data-k-task="${t.id}"]`); if(k) k.style.opacity=dim?'0.2':'';
+      });
+    });
+    el.appendChild(item);
+  });
+}
+
+// ── Reset ─────────────────────────────────────────────────────────────────────
+function resetAll() {
+  if (!confirm('Reset all changes and restore original task names and checkboxes?')) return;
+  try { localStorage.removeItem(LS_KEY); } catch(e) {}
+  location.reload();
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+document.getElementById('today-badge').textContent = 'Today: ' + new Date().toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+buildRuler();
+buildLegend();
+buildChart();
+updateAll();
+</script>
+</body>
+</html>
